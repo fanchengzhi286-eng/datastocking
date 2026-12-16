@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DataStocking — instant CSV data-quality check</title>
+<style>
+:root{--bg:#0f1f1a;--card:#173028;--ink:#eef6f1;--mut:#9fc3b2;--acc:#ffb347;--red:#ff7a7a;--grn:#7be0a3}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:34px;margin:0 0 6px}.sub{color:var(--mut);margin:0 0 20px}
+.card{background:var(--card);border:1px solid #26503f;border-radius:14px;padding:18px;margin:14px 0}
+textarea{width:100%;height:150px;background:#0b1713;color:var(--ink);border:1px solid #2c5a47;border-radius:10px;padding:10px;font-family:ui-monospace,monospace;font-size:13px}
+button{background:var(--acc);border:0;border-radius:10px;padding:11px 18px;font-weight:700;cursor:pointer;margin:8px 8px 0 0}
+button.ghost{background:transparent;color:var(--ink);border:1px solid #2c5a47}
+.score{font-size:54px;font-weight:800}.grade{color:var(--acc);font-weight:800}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.col{background:#10241d;border:1px solid #26503f;border-radius:12px;padding:14px}
+.col h3{margin:0 0 4px;font-size:16px}.tag{font-size:11px;background:#26503f;border-radius:20px;padding:2px 8px;color:var(--grn)}
+.issue{color:var(--red);font-size:13px}.ok{color:var(--grn);font-size:13px}
+.meta{color:var(--mut);font-size:13px;line-height:1.55}
+.bars{display:flex;align-items:flex-end;gap:3px;height:56px;margin-top:10px}
+.bar{flex:1;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px}
+.err{color:var(--red)}a{color:var(--acc)}
+</style></head><body><div class="wrap">
+<h1>🧦 DataStocking</h1>
+<p class="sub">Drop in a CSV, get an instant data-quality report — missingness, duplicates, outliers, correlations, and a 0–100 health score. Runs 100% in your browser; your data never leaves this page.</p>
+<div class="card">
+<textarea id="input" placeholder="Paste CSV here (header row first)…"></textarea>
+<div>
+<button id="run">Check my data</button>
+<button class="ghost" id="sample">Try sample data</button>
+<button class="ghost" id="uploadBtn">Upload .csv</button>
+<input type="file" id="file" accept=".csv,text/csv" hidden>
+<button class="ghost" id="export" hidden>Download report (.md)</button>
+</div>
+<p class="err" id="err"></p>
+</div>
+<div id="out"></div>
+<p class="meta">Built for NERDCONF Merry Shipmas (Open build). Scoring: start at 100, deduct for missing cells, duplicate rows, constant columns, and IQR outliers.</p>
+</div>
+<script src="core.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const SAMPLE=`order_id,customer,amount,quantity,city,order_date
+1001,Ann,59.9,2,NYC,2026-12-01
+1002,Bob,129.0,1,LA,2026-12-01
+1001,Ann,59.9,2,NYC,2026-12-01
+1004,Cy,,3,SF,2026-12-02
+1005,Dee,9999,1,NYC,2026-12-03
+1006,Eli,45.5,4,LA,2026-12-03
+1007,Fay,45.5,4,LA,2026-12-03
+1008,Gus,78.2,,SF,2026-12-04
+1009,Hal,78.2,2,SF,2026-12-04
+1010,Ida,310.0,5,NYC,2026-12-05`;
+let last=null;
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function render(p){
+  last=p;
+  if(p.error){$('err').textContent=p.error;$('out').innerHTML='';return}
+  $('err').textContent='';$('export').hidden=false;
+  let h=`<div class="card"><div class="score">${p.score}<span class="grade"> ${p.grade}</span></div>
+  <p class="meta">${p.rows} rows × ${p.cols} columns · ${p.dupRows} duplicate row(s) · ${p.missingCells} missing cell(s)</p>`;
+  if(p.correlations.length)h+=`<p class="meta">Strong correlations: ${p.correlations.map(c=>`${esc(c.a)} ↔ ${esc(c.b)} (r=${c.r})`).join(' · ')}</p>`;
+  h+='</div><div class="grid">';
+  for(const c of p.columns){
+    h+=`<div class="col"><h3>${esc(c.name)} <span class="tag">${c.type}</span></h3>
+    <div class="meta">missing ${c.missing} (${c.missingPct}%) · unique ${c.unique} (${c.uniquePct}%)`;
+    if(c.type==='number')h+=`<br>min ${c.min} · median ${c.median} · mean ${c.mean} · max ${c.max} · sd ${c.sd}`;
+    if(c.top)h+=`<br>top: ${c.top.map(t=>esc(t.value)+' ×'+t.count).join(', ')}`;
+    h+='</div>';
+    h+=c.issues.length?c.issues.map(i=>`<div class="issue">⚠ ${esc(i)}</div>`).join(''):'<div class="ok">✓ no issues</div>';
+    if(c.histogram){const m=Math.max(...c.histogram,1);
+      h+='<div class="bars">'+c.histogram.map(v=>`<div class="bar" style="height:${Math.round(v/m*100)}%" title="${v}"></div>`).join('')+'</div>'}
+    h+='</div>';
+  }
+  $('out').innerHTML=h+'</div>';
+}
+$('run').onclick=()=>render(DataStocking.profile($('input').value));
+$('sample').onclick=()=>{$('input').value=SAMPLE;render(DataStocking.profile(SAMPLE))};
+$('uploadBtn').onclick=()=>$('file').click();
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{$('input').value=t;render(DataStocking.profile(t))})};
+$('export').onclick=()=>{
+  if(!last)return;
+  let md=`# DataStocking report\n\nScore: **${last.score} (${last.grade})** · ${last.rows} rows × ${last.cols} cols · ${last.dupRows} duplicate rows · ${last.missingCells} missing cells\n\n| Column | Type | Missing % | Unique | Issues |\n|---|---|---|---|---|\n`;
+  for(const c of last.columns)md+=`| ${c.name} | ${c.type} | ${c.missingPct} | ${c.unique} | ${c.issues.join('; ')||'—'} |\n`;
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));
+  a.download='datastocking-report.md';a.click();
+};
+// Show value in one click: preload sample result on first load.
+$('input').value=SAMPLE;render(DataStocking.profile(SAMPLE));
+</script>
+<!-- Merry Shipmas user counter: after registering at app.merryshipmas.com,
+     paste the /u.js snippet from /ms/build here, before </body>. -->
+</body></html>
