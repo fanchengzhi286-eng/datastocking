@@ -3,6 +3,9 @@
 Instant CSV data-quality check in the browser. Paste or upload a CSV and get
 missingness, duplicate rows, IQR outliers, column types, top values,
 histograms, strong correlations, and a 0–100 health score with a grade.
+Duplicate rows are named by CSV line number (e.g. “line 4 duplicates
+line 2”), and ID-like columns (`order_id`, `userId`, `uuid`, …) are excluded
+from correlation hints, since an identifier is not a measurement.
 Everything runs client-side — data never leaves the page. The report can be
 exported as Markdown.
 

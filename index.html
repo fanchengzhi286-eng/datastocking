@@ -59,6 +59,7 @@ function render(p){
   $('err').textContent='';$('export').hidden=false;
   let h=`<div class="card"><div class="score">${p.score}<span class="grade"> ${p.grade}</span></div>
   <p class="meta">${p.rows} rows × ${p.cols} columns · ${p.dupRows} duplicate row(s) · ${p.missingCells} missing cell(s)</p>`;
+  if(p.duplicates&&p.duplicates.length)h+=`<p class="meta">Duplicate rows (CSV line numbers): ${p.duplicates.map(d=>`line ${d.row} duplicates line ${d.duplicateOf}`).join(' · ')}</p>`;
   if(p.correlations.length)h+=`<p class="meta">Strong correlations: ${p.correlations.map(c=>`${esc(c.a)} ↔ ${esc(c.b)} (r=${c.r})`).join(' · ')}</p>`;
   h+='</div><div class="grid">';
   for(const c of p.columns){
@@ -80,7 +81,10 @@ $('uploadBtn').onclick=()=>$('file').click();
 $('file').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{$('input').value=t;render(DataStocking.profile(t))})};
 $('export').onclick=()=>{
   if(!last)return;
-  let md=`# DataStocking report\n\nScore: **${last.score} (${last.grade})** · ${last.rows} rows × ${last.cols} cols · ${last.dupRows} duplicate rows · ${last.missingCells} missing cells\n\n| Column | Type | Missing % | Unique | Issues |\n|---|---|---|---|---|\n`;
+  let md=`# DataStocking report\n\nScore: **${last.score} (${last.grade})** · ${last.rows} rows × ${last.cols} cols · ${last.dupRows} duplicate rows · ${last.missingCells} missing cells\n\n`;
+  if(last.duplicates&&last.duplicates.length)md+=`Duplicate rows (CSV line numbers): ${last.duplicates.map(d=>`line ${d.row} duplicates line ${d.duplicateOf}`).join('; ')}\n\n`;
+  if(last.correlations.length)md+=`Strong correlations: ${last.correlations.map(c=>`${c.a} ↔ ${c.b} (r=${c.r})`).join('; ')}\n\n`;
+  md+=`| Column | Type | Missing % | Unique | Issues |\n|---|---|---|---|---|\n`;
   for(const c of last.columns)md+=`| ${c.name} | ${c.type} | ${c.missingPct} | ${c.unique} | ${c.issues.join('; ')||'—'} |\n`;
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));
   a.download='datastocking-report.md';a.click();

@@ -18,6 +18,10 @@
   }
 
   const isNum = v => v.trim() !== '' && Number.isFinite(Number(v));
+  // ID-like columns (order_id, userId, uuid, ...) are identifiers, not
+  // measurements: correlating them with real quantities is noise.
+  const isIdLike = name => /(^|[_\-\s])(id|uuid|guid|key|code)$/i.test(name.trim())
+    || /id$/i.test(name.trim()) && /[a-z]Id$/.test(name.trim());
   const isDate = v => /^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(v.trim()) && !isNaN(Date.parse(v));
 
   function quantile(sorted, p) {
@@ -77,8 +81,13 @@
     const header = rows[0].map((h, i) => h.trim() || ('col_' + (i + 1)));
     const data = rows.slice(1);
     const columns = header.map((h, i) => profileColumn(h, data.map(r => r[i] ?? '')));
-    const seen = new Set(); let dupRows = 0;
-    data.forEach(r => { const k = r.join('\u0001'); if (seen.has(k)) dupRows++; else seen.add(k); });
+    const seen = new Map(); let dupRows = 0; const duplicates = [];
+    data.forEach((r, i) => {
+      const k = r.join('\u0001');
+      // CSV line numbers (header is line 1) so users can find the row to delete.
+      if (seen.has(k)) { dupRows++; duplicates.push({ row: i + 2, duplicateOf: seen.get(k) }); }
+      else seen.set(k, i + 2);
+    });
     const cells = data.length * header.length;
     const missingCells = columns.reduce((a, c) => a + c.missing, 0);
     const constCols = columns.filter(c => c.unique === 1).length;
@@ -89,7 +98,8 @@
       - 5 * constCols
       - Math.min(15, 30 * outlierCells / Math.max(1, cells));
     score = Math.max(0, Math.min(100, Math.round(score)));
-    const numCols = columns.map((c, i) => ({ c, i })).filter(x => x.c.type === 'number');
+    const numCols = columns.map((c, i) => ({ c, i }))
+      .filter(x => x.c.type === 'number' && !isIdLike(x.c.name));
     const correlations = [];
     for (let a = 0; a < numCols.length; a++) for (let b = a + 1; b < numCols.length; b++) {
       const pairs = data.map(r => [r[numCols[a].i], r[numCols[b].i]])
@@ -99,12 +109,12 @@
         correlations.push({ a: numCols[a].c.name, b: numCols[b].c.name, r });
     }
     correlations.sort((x, y) => Math.abs(y.r) - Math.abs(x.r));
-    return { rows: data.length, cols: header.length, dupRows, missingCells, score,
+    return { rows: data.length, cols: header.length, dupRows, duplicates, missingCells, score,
       grade: score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 40 ? 'D' : 'F',
       columns, correlations: correlations.slice(0, 8) };
   }
 
-  const api = { parseCSV, profile, profileColumn, pearson };
+  const api = { parseCSV, profile, profileColumn, pearson, isIdLike };
   if (typeof module !== 'undefined') module.exports = api;
   root.DataStocking = api;
 })(typeof window !== 'undefined' ? window : globalThis);
